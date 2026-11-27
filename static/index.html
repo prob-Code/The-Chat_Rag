@@ -1026,7 +1026,25 @@ function addUserMessage(text) {
   scrollToBottom();
 }
 
+// A transient upstream/API response must not crash the whole chat UI.  Older
+// deployments and non-standard error responses can omit `answer`; marked.parse
+// throws when it receives null or undefined.
+function safeReplyText(value) {
+  if (typeof value === 'string' && value.trim()) return value;
+  if (value == null) return "I couldn't generate a reply right now. Please try again.";
+  return String(value);
+}
+
+function renderReply(value) {
+  const text = safeReplyText(value);
+  if (typeof marked !== 'undefined' && typeof marked.parse === 'function') {
+    return marked.parse(text);
+  }
+  return null;
+}
+
 function addBotMessage(text, isCrisis) {
+  const reply = safeReplyText(text);
   const row = document.createElement('div');
   row.className = 'message-row bot';
 
@@ -1036,14 +1054,15 @@ function addBotMessage(text, isCrisis) {
 
   const bubble = document.createElement('div');
   bubble.className = 'message-bubble' + (isCrisis ? ' crisis' : '');
-  bubble.innerHTML = (typeof marked !== 'undefined') ? marked.parse(text) : '';
-  if (typeof marked === 'undefined') bubble.textContent = text;
+  const html = renderReply(reply);
+  if (html !== null) bubble.innerHTML = html;
+  else bubble.textContent = reply;
 
   // Replay button
   const replay = document.createElement('button');
   replay.className = 'speak-again';
   replay.textContent = '🔊 Listen';
-  replay.addEventListener('click', () => speak(text));
+  replay.addEventListener('click', () => speak(reply));
   bubble.appendChild(replay);
 
   row.appendChild(avatar);
@@ -1345,21 +1364,22 @@ async function handleTalkTurn(text) {
       store.set('raggita_conversation_id', conversationId);
     }
 
-    addBotMessage(data.answer, data.crisis);
+    const answer = safeReplyText(data.answer);
+    addBotMessage(answer, data.crisis);
     setConnected(true);
 
-    talkTranscript.textContent = stripMarkdown(data.answer);
+    talkTranscript.textContent = stripMarkdown(answer);
     talkTranscript.classList.add('final');
 
     setTalkPhase('speaking');
-    await speak(data.answer);
+    await speak(answer);
     if (!talkMode) return;
 
     // Crisis pe loop band — helpline screen pe rehne do, agla sawaal mat maango
     if (data.crisis) {
-      talkCrisis.innerHTML = (typeof marked !== 'undefined')
-        ? marked.parse(data.answer) : '';
-      if (typeof marked === 'undefined') talkCrisis.textContent = data.answer;
+      const crisisHtml = renderReply(answer);
+      if (crisisHtml !== null) talkCrisis.innerHTML = crisisHtml;
+      else talkCrisis.textContent = answer;
       talkCrisis.classList.add('visible');
       talkTranscript.textContent = '';
       talkStateText.textContent = 'Please reach out';
@@ -1437,11 +1457,12 @@ async function sendMessage(fromVoice) {
     }
 
     hideTyping();
-    addBotMessage(data.answer, data.crisis);
+    const answer = safeReplyText(data.answer);
+    addBotMessage(answer, data.crisis);
     setConnected(true);
 
     // Voice se poocha ho, ya voice output on ho -> bol ke sunao
-    if (voiceOutOn || fromVoice) speak(data.answer);
+    if (voiceOutOn || fromVoice) speak(answer);
 
   } catch (err) {
     hideTyping();
