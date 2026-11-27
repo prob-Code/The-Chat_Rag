@@ -471,7 +471,9 @@ Rules:
 def _configured_model_name() -> str:
     if os.getenv("USE_BYTEZ", "false").strip().lower() in ("1", "true", "yes", "y"):
         return os.getenv("BYTEZ_MODEL", "openai/gpt-5.1")
-    return os.getenv("LLM_MODEL", "gpt-4o-mini")
+    # Use the same provider-resolution logic as the actual LLM factory so the
+    # status endpoint does not report an old OpenAI-only model for a Groq Space.
+    return LightRAGConfig().llm_model
 
 
 def _generate(question, user_class, lang, uid, conv_id, retrieve) -> ChatResponse:
@@ -876,9 +878,14 @@ def delete_me_endpoint(request: Request, user_id_q: str = ""):
 # ======================
 
 def _tts_enabled() -> bool:
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
     return (
         os.getenv("ENABLE_TTS", "true").strip().lower() in ("1", "true", "yes", "y")
-        and bool(os.getenv("OPENAI_API_KEY", "").strip())
+        # Groq keys can be used for chat, but Groq does not provide the
+        # OpenAI TTS model configured below.  Do not offer a voice button that
+        # will inevitably send a gsk_ key to OpenAI and fail with 401.
+        and bool(openai_key)
+        and not openai_key.startswith("gsk_")
     )
 
 
@@ -1004,7 +1011,9 @@ def diag_endpoint(token: str = ""):
             })
 
     # Kaunse env vars set hain — values kabhi nahi, sirf haan/na
-    for key in ("OPENAI_API_KEY", "HF_TOKEN", "OPENAI_API_BASE", "LLM_MODEL",
+    for key in ("OPENAI_API_KEY", "GROQ_API_KEY", "HF_TOKEN", "OPENAI_API_BASE",
+                "OPENAI_BASE_URL", "GROQ_API_BASE", "LLM_PROVIDER", "LLM_MODEL",
+                "GROQ_LLM_MODEL",
                 "USE_REMOTE_EMBEDDINGS", "ENABLE_TTS", "TTS_MODEL", "TTS_VOICE",
                 "LIGHTRAG_BASE_PATH", "DEBUG_ERRORS"):
         val = os.getenv(key, "")
@@ -1012,6 +1021,14 @@ def diag_endpoint(token: str = ""):
             report["config"][key] = f"set ({len(val)} chars)" if val else "MISSING"
         else:
             report["config"][key] = val or "(default)"
+
+    effective = LightRAGConfig()
+    report["config"]["effective_llm_base"] = effective.openai_api_base
+    report["config"]["effective_llm_model"] = effective.llm_model
+    report["config"]["effective_llm_key"] = (
+        f"set ({len(effective.openai_api_key)} chars)"
+        if effective.openai_api_key else "MISSING"
+    )
 
     def _store():
         if not store.enabled():

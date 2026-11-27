@@ -5,7 +5,7 @@ import os
 import tempfile
 import logging
 from pathlib import Path
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Sequence, Any
 from dotenv import load_dotenv
 
@@ -16,6 +16,55 @@ load_dotenv()
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_BASE_PATH = _PROJECT_ROOT / "lightrag_storage"
 _LOGGER = logging.getLogger(__name__)
+
+
+def _llm_environment() -> tuple[str, str, str]:
+    """Resolve the OpenAI-compatible LLM settings from deployment env vars.
+
+    Groq uses the OpenAI wire format, but it has a different API key, base URL,
+    and model catalogue.  A common deployment mistake is to set only
+    ``GROQ_API_KEY`` (or put a Groq key in ``OPENAI_API_KEY``), which leaves the
+    client pointed at api.openai.com.  Prefer an explicitly selected provider;
+    otherwise a configured Groq key is enough to select Groq automatically.
+    """
+    provider = os.getenv("LLM_PROVIDER", "").strip().lower()
+    groq_key = os.getenv("GROQ_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+
+    # Also handle the migration pattern used by many Spaces: the Groq key was
+    # pasted into the existing OPENAI_API_KEY secret, but GROQ_API_KEY was not
+    # created yet.  ``gsk_`` is Groq's key prefix and is not a valid OpenAI key.
+    if not groq_key and openai_key.startswith("gsk_"):
+        groq_key = openai_key
+
+    configured_base = (
+        os.getenv("OPENAI_API_BASE", "").strip()
+        or os.getenv("OPENAI_BASE_URL", "").strip()
+    )
+
+    use_groq = provider == "groq" or (provider not in ("openai", "bytez") and bool(groq_key))
+    if use_groq and groq_key:
+        groq_base = os.getenv("GROQ_API_BASE", "").strip()
+        # Never send a Groq key to api.openai.com, even if an old deployment
+        # still has OPENAI_API_BASE set to the OpenAI default.
+        if not groq_base and configured_base and "api.openai.com" not in configured_base.lower():
+            groq_base = configured_base
+        base = groq_base or "https://api.groq.com/openai/v1"
+        groq_model = os.getenv("GROQ_LLM_MODEL", "").strip()
+        legacy_model = os.getenv("LLM_MODEL", "").strip()
+        # Do not carry an OpenAI-only name such as gpt-4o-mini over to Groq.
+        # Keep older non-OpenAI model settings (the compatibility helper below
+        # handles the retired llama-3.1-8b-instant value).
+        if not groq_model and legacy_model.lower().startswith(("gpt-", "o1", "o3", "o4")):
+            legacy_model = ""
+        model = groq_model or legacy_model or "openai/gpt-oss-120b"
+        return groq_key, base, model
+
+    return (
+        openai_key,
+        configured_base or "https://api.openai.com/v1",
+        os.getenv("LLM_MODEL", "").strip() or "gpt-4o-mini",
+    )
 
 
 def _effective_llm_model(model: str, base_url: str) -> str:
@@ -47,9 +96,11 @@ class LightRAGConfig:
     """Configuration for LightRAG system"""
 
     # API Settings (OpenAI-compatible: OpenAI, Groq, Ollama)
-    openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
-    openai_api_base: str = os.getenv("OPENAI_API_BASE", "https://api.openai.com/v1")
-    llm_model: str = os.getenv("LLM_MODEL", "gpt-4o-mini")
+    # These use factories so settings are read when each config is created,
+    # rather than once while the module is imported.
+    openai_api_key: str = field(default_factory=lambda: _llm_environment()[0])
+    openai_api_base: str = field(default_factory=lambda: _llm_environment()[1])
+    llm_model: str = field(default_factory=lambda: _llm_environment()[2])
     llm_temperature: float = float(os.getenv("LLM_TEMPERATURE", "0.6"))
     llm_timeout: float = float(os.getenv("LLM_TIMEOUT", "60"))
 

@@ -73,8 +73,10 @@ Create a `.env` file in the project root:
 
 ```env
 GROQ_API_KEY=your-groq-api-key
+LLM_PROVIDER=groq
+GROQ_LLM_MODEL=openai/gpt-oss-120b
+# The app also accepts the OpenAI-compatible names below for older deployments.
 OPENAI_API_KEY=your-groq-api-key
-LLM_MODEL=llama-3.1-8b-instant
 OPENAI_API_BASE=https://api.groq.com/openai/v1
 OPENAI_BASE_URL=https://api.groq.com/openai/v1
 
@@ -229,9 +231,10 @@ The repository automatically syncs to Hugging Face Spaces via GitHub Actions on 
 3. In the Hugging Face Space, open **Settings → Variables and secrets** and add:
    - `HF_TOKEN` — a Hugging Face read token, used for authenticated embeddings
    - `USE_REMOTE_EMBEDDINGS=true`
-   - `OPENAI_API_KEY` — your OpenAI-compatible provider key
-   - `OPENAI_API_BASE` — for example `https://api.groq.com/openai/v1` for Groq
-   - `LLM_MODEL` — a currently available model at that provider
+   - `GROQ_API_KEY` — Groq key for chat inference
+   - `LLM_PROVIDER=groq` — selects Groq explicitly
+   - `GROQ_LLM_MODEL` — a currently available Groq model
+   - `OPENAI_API_KEY`, `OPENAI_API_BASE`, and `LLM_MODEL` — supported for an OpenAI-compatible provider or older deployments
 4. Push to `main` — the workflow syncs the files; the Space uses its own secrets at runtime
 
 The GitHub `HF_TOKEN` only permits syncing files. It does not automatically configure
@@ -261,9 +264,10 @@ URL is missing instead of reporting a false success.
 
 | Variable | Required | Default | Description |
 | :--- | :---: | :--- | :--- |
-| `GROQ_API_KEY` | ✅ | — | Groq API key for LLM inference |
-| `LLM_MODEL` | ❌ | `llama-3.1-8b-instant` | Model identifier |
-| `OPENAI_API_BASE` | ❌ | `https://api.groq.com/openai/v1` | OpenAI-compatible endpoint |
+| `GROQ_API_KEY` | ✅ for Groq | — | Groq API key for LLM inference |
+| `LLM_PROVIDER` | ❌ | auto | Set to `groq` or `openai` |
+| `GROQ_LLM_MODEL` | ❌ | `openai/gpt-oss-120b` | Groq model identifier |
+| `OPENAI_API_BASE` | ❌ | provider default | OpenAI-compatible endpoint |
 | `USE_REMOTE_EMBEDDINGS` | ❌ | `true` | Use HF Inference API for embeddings |
 | `HF_TOKEN` | ❌ | — | HuggingFace token; required for Render remote embeddings |
 | `PORT` | ❌ | `8000` | Server port |
