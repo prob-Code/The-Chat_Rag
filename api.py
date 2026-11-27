@@ -247,7 +247,10 @@ def _load_embeddings(use_remote: bool, hf_token: str):
         logger.info("Using local HuggingFace embeddings (%s)", model_name)
         return HuggingFaceEmbeddings(model_name=model_name)
     except ImportError as exc:
-        if HuggingFaceEndpointEmbeddings is not None and hf_token:
+        # If local mode was explicitly selected, do not silently switch to a
+        # paid Hugging Face Inference request. Fail startup with an actionable
+        # dependency message instead.
+        if use_remote and HuggingFaceEndpointEmbeddings is not None and hf_token:
             logger.warning(
                 "Local sentence-transformers is unavailable; falling back to "
                 "authenticated HuggingFace embeddings."
@@ -256,10 +259,13 @@ def _load_embeddings(use_remote: bool, hf_token: str):
                 model=model_name,
                 huggingfacehub_api_token=hf_token,
             )
-        raise RuntimeError(
-            "Embeddings are unavailable. Install sentence-transformers or set "
-            "HF_TOKEN for authenticated HuggingFace embeddings."
-        ) from exc
+        hint = (
+            "Install sentence-transformers or set HF_TOKEN for authenticated "
+            "HuggingFace embeddings."
+            if use_remote else
+            "Install sentence-transformers because local embeddings are enabled."
+        )
+        raise RuntimeError(f"Embeddings are unavailable. {hint}") from exc
 
 
 def _sse(event, data) -> bytes:
@@ -278,7 +284,7 @@ async def lifespan(app: FastAPI):
 
     try:
         logger.info("Loading embeddings model...")
-        use_remote = os.getenv("USE_REMOTE_EMBEDDINGS", "true").strip().lower() in ("1", "true", "yes", "y")
+        use_remote = os.getenv("USE_REMOTE_EMBEDDINGS", "false").strip().lower() in ("1", "true", "yes", "y")
         hf_token = os.getenv("HF_TOKEN", os.getenv("HUGGINGFACE_HUB_TOKEN", "")).strip()
 
         embedding_model = _load_embeddings(use_remote, hf_token)

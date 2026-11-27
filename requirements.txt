@@ -1,12 +1,9 @@
 # RagGita — serving dependencies only.
 #
-# NOTE: sentence-transformers yahan JAAN-BOOJH KE nahi hai.
-# Woh torch (~2.5 GB) laata hai aur sirf tab chahiye jab
-# USE_REMOTE_EMBEDDINGS=false ho. Default remote embeddings hai
-# (HuggingFace Inference API), toh yeh package dead weight tha —
-# Render ke 512 MB build ko yahi maar raha tha.
+# The Dockerfile installs sentence-transformers for Hugging Face Spaces.
+# Render's 512 MB service intentionally keeps this file lightweight and uses
+# USE_REMOTE_EMBEDDINGS=true instead.
 #
-# Local embeddings chahiye toh:  pip install sentence-transformers
 # Ingest/rebuild scripts ke liye: pip install -r requirements-dev.txt
 
 langchain>=0.3.0

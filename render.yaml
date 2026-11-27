@@ -1,10 +1,8 @@
 # Render Deployment Configuration
 # Docs: https://render.com/docs/yaml-spec
 #
-# FIXED (Sept 2026) — pehle har deploy fail ho raha tha kyunki
-# requirements.txt me sentence-transformers tha, jo torch (~2.5 GB) laata hai
-# aur Render ke free tier ka build usi pe mar jaata tha.
-# Ab requirements.txt se woh nikal gaya hai, so yeh build hona chahiye.
+# Render's free tier uses remote embeddings because installing torch and the
+# local sentence-transformers model is too large for its 512 MB service.
 #
 # Saath me LLM backend Groq se OpenAI pe move kiya gaya hai.
 

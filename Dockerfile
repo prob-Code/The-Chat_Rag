@@ -36,6 +36,10 @@ COPY --from=adapter /lambda-adapter /opt/extensions/lambda-adapter
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
+# HF Spaces use local all-MiniLM-L6-v2 embeddings to avoid paid feature-
+# extraction requests. Keep this out of requirements.txt so Render's 512 MB
+# service can continue using its remote-embedding configuration.
+RUN pip install --no-cache-dir "sentence-transformers>=3.0.0"
 
 # Application code
 COPY api.py .
@@ -57,9 +61,10 @@ ENV AWS_LWA_READINESS_CHECK_PATH=/health
 ENV AWS_LWA_INVOKE_MODE=response_stream
 
 ENV PYTHONUNBUFFERED=1
-# Keep Lambda's embedding path lightweight: the workflow supplies HF_TOKEN
-# and the app uses Hugging Face Inference API embeddings.
-ENV USE_REMOTE_EMBEDDINGS=true
+# Use local embeddings by default. This avoids paid Hugging Face Inference API
+# feature-extraction calls in Docker/Hugging Face Spaces. Render overrides this
+# in render.yaml because its free 512 MB service cannot load torch reliably.
+ENV USE_REMOTE_EMBEDDINGS=false
 
 EXPOSE 8000
 

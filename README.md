@@ -80,8 +80,8 @@ OPENAI_API_KEY=your-groq-api-key
 OPENAI_API_BASE=https://api.groq.com/openai/v1
 OPENAI_BASE_URL=https://api.groq.com/openai/v1
 
-# Use HuggingFace Inference API for embeddings (saves ~400MB RAM)
-USE_REMOTE_EMBEDDINGS=true
+# Use the local sentence-transformers model for embeddings (no HF Inference credits)
+USE_REMOTE_EMBEDDINGS=false
 ```
 
 ### 3. Run the Server
@@ -229,8 +229,7 @@ The repository automatically syncs to Hugging Face Spaces via GitHub Actions on 
 1. Fork this repo
 2. Add `HF_TOKEN` secret in GitHub repo → Settings → Secrets
 3. In the Hugging Face Space, open **Settings → Variables and secrets** and add:
-   - `HF_TOKEN` — a Hugging Face read token, used for authenticated embeddings
-   - `USE_REMOTE_EMBEDDINGS=true`
+   - `USE_REMOTE_EMBEDDINGS=false` — use local embeddings; avoids the paid HF feature-extraction endpoint
    - `GROQ_API_KEY` — Groq key for chat inference
    - `LLM_PROVIDER=groq` — selects Groq explicitly
    - `GROQ_LLM_MODEL` — a currently available Groq model
@@ -268,7 +267,7 @@ URL is missing instead of reporting a false success.
 | `LLM_PROVIDER` | ❌ | auto | Set to `groq` or `openai` |
 | `GROQ_LLM_MODEL` | ❌ | `openai/gpt-oss-120b` | Groq model identifier |
 | `OPENAI_API_BASE` | ❌ | provider default | OpenAI-compatible endpoint |
-| `USE_REMOTE_EMBEDDINGS` | ❌ | `true` | Use HF Inference API for embeddings |
+| `USE_REMOTE_EMBEDDINGS` | ❌ | `false` | Set `true` only when HF Inference credits are available |
 | `HF_TOKEN` | ❌ | — | HuggingFace token; required for Render remote embeddings |
 | `PORT` | ❌ | `8000` | Server port |
 
