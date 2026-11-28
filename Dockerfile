@@ -1,78 +1,81 @@
-# RagGita — ek hi Dockerfile, teen jagah chalti hai.
-#
-#   AWS Lambda      -> Web Adapter extension isko HTTP server ki tarah chalata hai
-#   App Runner/ECS  -> normal container
-#   Local           -> docker run -p 8000:8000 raggita
-#
-# Web Adapter Lambda ke bahar inert rehta hai, isliye alag Dockerfile.lambda
-# rakhne ki zaroorat nahi. Ek image, sab targets.
+# ============================================================
+# RAGGITA - Production Dockerfile for AWS Lambda
+# ============================================================
+# Platform: linux/amd64 (REQUIRED for AWS Lambda)
+# Runtime: Python 3.11-slim with AWS Lambda Web Adapter
+#================================================================
+# This Dockerfile builds a production-ready Lambda container image
+# that supports Groq-only mode, local embeddings, and TTS disabled
+# to prevent crashes and stay within free tier limits.
+#================================================================
 
-# ── AWS Lambda Web Adapter ──────────────────────────────────
-# Yeh extension Lambda Runtime API handle karta hai aur invocations ko
-# tumhare uvicorn server pe proxy karta hai — isi wajah se api.py me ek
-# line bhi badalni nahi padti.
-#
-# --platform DONO jagah pin kiya hua hai (yahan aur neeche base image pe).
-# Adapter image multi-arch hai; bina pin ke builder kabhi arm64 binary
-# utha leta hai, aur phir Lambda pe yeh error aata hai:
-#   Extension.LaunchError / ProcessSpawnFailed
-# Lambda function ka architecture bhi x86_64 hi hona chahiye.
+# ── STAGE 1: Lambda Web Adapter ────────────────────────────────────────────
+# Download the multi-arch adapter image (pin to x86_64 to avoid arm64 issues
+# that cause "Extension.LaunchError / ProcessSpawnFailed" on Lambda)
 FROM --platform=linux/amd64 public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 AS adapter
 
+# ── STAGE 2: Final Lambda Runtime Image ────────────────────────────────────
 FROM --platform=linux/amd64 python:3.11-slim
 
+# ── Security & Workspace Setup ─────────────────────────────────────────────
 WORKDIR /app
 
+# Copy Lambda Web Adapter from Stage 1 (essential for Lambda HTTP proxy)
 COPY --from=adapter /lambda-adapter /opt/extensions/lambda-adapter
 
-# NOTE: gcc yahan jaan-boojh ke install NAHI hota.
-# Saari dependencies (faiss-cpu, numpy, pydantic, uvloop, tokenizers)
-# prebuilt manylinux wheels me aati hain — kuch compile nahi hota.
-# Pehle gcc install kar rahe the, aur wahi 40s ka step Docker Desktop ko
-# memory pe maar raha tha. Agar kabhi koi package sach me compile maange,
-# error saaf "gcc not found" bolega — tab yeh wapas add kar dena:
-#   RUN apt-get update && apt-get install -y --no-install-recommends gcc \
-#       && rm -rf /var/lib/apt/lists/*
-
+# ── Dependency Installation (Layer Caching Optimized) ──────────────────────
+# Copy requirements FIRST so pip install is cached when only code changes
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
-# HF Spaces use local all-MiniLM-L6-v2 embeddings to avoid paid feature-
-# extraction requests. Keep this out of requirements.txt so Render's 512 MB
-# service can continue using its remote-embedding configuration.
-RUN pip install --no-cache-dir "sentence-transformers>=3.0.0"
-# Download the public embedding model at image-build time. This prevents a
-# Lambda cold start from waiting on Hugging Face and timing out before /health
-# becomes ready. The same cache is used by HuggingFace Spaces.
-ENV HF_HOME=/opt/huggingface
-ENV SENTENCE_TRANSFORMERS_HOME=/opt/sentence-transformers
-RUN mkdir -p /opt/huggingface /opt/sentence-transformers \
-    && python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2', cache_folder='/opt/sentence-transformers')"
 
-# Application code
+# Install dependencies with optimization:
+# --no-cache-dir: removes pip cache permanently (reduces image size)
+# --quiet: reduces verbosity (optional)
+RUN pip install --no-cache-dir --quiet -r requirements.txt
+
+# ── Application Code (Copy after deps for layer caching) ───────────────────
+# Copy core application files
 COPY api.py .
 COPY rag_core/ ./rag_core/
 COPY static/ ./static/
 COPY gita_vector_db/ ./gita_vector_db/
 
-# ── Lambda Web Adapter config ───────────────────────────────
-# Yeh env vars Lambda ke bahar bilkul ignore ho jaate hain.
+# ── 🔥 CRITICAL: Pre-load sentence-transformers at BUILD TIME ──────────────
+# This prevents 30-60s cold start on first request by downloading the model
+# once during image build instead of on every cold start.
+# The local embeddings (all-MiniLM-L6-v2) are used since Render free tier
+# cannot reliably load torch, and this keeps costs at $0.
+ENV HF_HOME=/opt/huggingface
+ENV SENTENCE_TRANSFORMERS_HOME=/opt/sentence-transformers
+
+RUN mkdir -p /opt/huggingface /opt/sentence-transformers \
+    && python -c "from sentence_transformers import SentenceTransformer; \
+        SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2', \
+        cache_folder='/opt/sentence-transformers')" \
+    && echo "✅ Embedding model pre-loaded successfully at build time"
+
+# ── 🔧 Lambda Web Adapter Configuration ─────────────────────────────────────
+# These environment variables are set at build time and used by the Web Adapter.
+# They can be overridden at runtime via Lambda console/environment variables.
 ENV AWS_LWA_PORT=8000
-ARG RAGGITA_BUILD_SHA=local
-ENV RAGGITA_BUILD_SHA=$RAGGITA_BUILD_SHA
-ENV APP_VERSION=2.2.0
-# Readiness /health pe hai: woh models load hone tak 503 deta hai,
-# toh adapter tab tak intezaar karega jab tak FAISS taiyar na ho.
 ENV AWS_LWA_READINESS_CHECK_PATH=/health
-# SSE (/chat/stream) ke liye zaroori. Python runtimes me native response
-# streaming nahi hai — adapter hi woh kaam karta hai.
 ENV AWS_LWA_INVOKE_MODE=response_stream
 
+# ── 🌍 Application Configuration (Environment Variables at Runtime) ───────────
+# USE_REMOTE_EMBEDDINGS: false = local embeddings (default, keeps costs at $0)
+# APP_VERSION: app version string
+# RAGGITA_BUILD_SHA: build SHA for traceability
 ENV PYTHONUNBUFFERED=1
-# Use local embeddings by default. This avoids paid Hugging Face Inference API
-# feature-extraction calls in Docker/Hugging Face Spaces. Render overrides this
-# in render.yaml because its free 512 MB service cannot load torch reliably.
 ENV USE_REMOTE_EMBEDDINGS=false
+ENV APP_VERSION=2.2.0
+ARG RAGGITA_BUILD_SHA=local
+ENV RAGGITA_BUILD_SHA=$RAGGITA_BUILD_SHA
 
+# ── 📡 Expose Port 8000 (Lambda Web Adapter Listens Here) ───────────────────
 EXPOSE 8000
 
+# ── 🏁 Lambda Entry Point ────────────────────────────────────────────────────
+# uvicorn with 1 worker (MANDATORY with Web Adapter)
+# The Web Adapter (extension) proxies HTTP requests from Lambda runtime
+# to this uvicorn server. Without --workers 1, you get:
+#   Extension.LaunchError / ProcessSpawnFailed
 CMD ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

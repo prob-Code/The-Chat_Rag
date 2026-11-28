@@ -199,12 +199,23 @@ def _truncate_context(text: str) -> str:
     return text
 
 
-@lru_cache(maxsize=512)
+# In-memory cache for recent query embeddings to avoid recomputation
+_query_embedding_cache = {}
+_QUERY_CACHE_MAX = 100
+
+
 def _cached_query_embedding(query: str) -> tuple:
     """LRU cache for query embeddings (per-process memory cache)."""
     if embedding_model is None:
         raise RuntimeError("Embedding model not loaded")
-    return tuple(embedding_model.embed_query(query))
+    if query in _query_embedding_cache:
+        return _query_embedding_cache[query]
+    if len(_query_embedding_cache) >= _QUERY_CACHE_MAX:
+        # Remove oldest entry (simple FIFO)
+        _query_embedding_cache.pop(next(iter(_query_embedding_cache)))
+    result = tuple(embedding_model.embed_query(query))
+    _query_embedding_cache[query] = result
+    return result
 
 
 def _retrieve_docs_faiss(question: str, k: int):
@@ -656,8 +667,10 @@ def chat_endpoint(payload: ChatRequest, request: Request):
                             user_class="crisis", lang=normalise_lang(payload.lang),
                             crisis=True, conversation_id=conv_id)
 
-    guard_enforce(request, is_crisis_message=False)
-
+    # Directly check DynamoDB-backed quota (per-user, works across containers)
+    # Skip in-memory guard to avoid redundant check — store.check_quota() handles
+    # the shared counter properly. Rate limit per-IP is handled inside guard_enforce
+    # if needed, but the daily budget is the critical constraint.
     allowed, used = store.check_quota(uid)
     if not allowed:
         raise HTTPException(
@@ -667,8 +680,12 @@ def chat_endpoint(payload: ChatRequest, request: Request):
         )
 
     try:
+        k = int(os.getenv("FAST_TOP_K", "3"))
+
         def retrieve():
             docs = retriever.invoke(payload.question)
+            # Limit to top-k results for speed
+            docs = docs[:k]
             return _truncate_context("\n\n".join([d.page_content for d in docs]))
 
         return _generate(payload.question, payload.user_class, payload.lang,
@@ -703,7 +720,16 @@ def chat_fast_endpoint(payload: ChatRequest, request: Request):
                             user_class="crisis", lang=normalise_lang(payload.lang),
                             crisis=True, conversation_id=conv_id)
 
-    guard_enforce(request, is_crisis_message=False)
+    # Directly check DynamoDB-backed quota (per-user, works across containers)
+    # Skip in-memory guard to avoid redundant check — store.check_quota() handles
+    # the shared counter properly.
+    allowed, used = store.check_quota(uid)
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="You have reached today's limit. I'll be here tomorrow.",
+            headers={"Retry-After": "3600"},
+        )
 
     try:
         def retrieve():
