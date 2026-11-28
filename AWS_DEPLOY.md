@@ -26,7 +26,6 @@ function. Add these repository secrets before running it:
 
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` — an AWS identity with ECR
   and Lambda update permissions in `ap-south-1`.
-- `HF_TOKEN` — a Hugging Face token with read access to the embedding model.
 - `OPENAI_API_KEY` — required for a new function; if omitted, an existing
   Lambda key is kept.
 
@@ -64,9 +63,10 @@ Pehli baar ~5-8 min lagega (image build + push). Baad me ~2 min.
 
 Script yeh sab karti hai: IAM role → ECR repo → build+push → Lambda function → reserved concurrency → Function URL with response streaming.
 
-The Lambda image intentionally stays small and uses authenticated Hugging Face
-Inference API embeddings for the prebuilt FAISS index. `HF_TOKEN` must be
-available in GitHub Actions and in the Lambda environment.
+The Lambda image uses local `sentence-transformers` embeddings for the prebuilt
+FAISS index, so it does not need Hugging Face Inference credits or an
+`HF_TOKEN`. The function timeout is 180 seconds because the embedding model
+can take more than a minute on a cold start.
 
 ### 4. Verify
 
