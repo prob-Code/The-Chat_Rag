@@ -78,12 +78,12 @@ jobs:
           # Lambda accepts a single Docker v2/OCI image manifest. Disable
           # BuildKit provenance/SBOM attestations, which otherwise create an
           # OCI image index and cause Lambda to reject the ECR digest.
-          docker buildx build --platform linux/amd64 \
+          docker build --platform linux/amd64 \
             --provenance=false \
-            --sbom=false \
             --build-arg RAGGITA_BUILD_SHA="$GITHUB_SHA" \
-            -t "$IMAGE" -t "$LATEST" \
-            --push .
+            -t "$IMAGE" -t "$LATEST" .
+          docker push "$IMAGE"
+          docker push "$LATEST"
           echo "IMAGE_URI=$IMAGE" >> "$GITHUB_ENV"
           echo "Pushed: $IMAGE"
 
