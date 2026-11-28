@@ -18,7 +18,6 @@ env:
   AWS_REGION: ap-south-1
   ECR_REPO: raggita
   FUNCTION_NAME: raggita
-  PUBLIC_LAMBDA_URL: https://lht7s7xvklyxrd46xwgi22x23i0ofhyn.lambda-url.ap-south-1.on.aws
 
 jobs:
   deploy:
@@ -134,6 +133,15 @@ jobs:
               --auth-type NONE \
               --invoke-mode RESPONSE_STREAM \
               --region "$AWS_REGION" >/dev/null
+            ACTUAL_LAMBDA_URL=$(aws lambda get-function-url-config \
+              --function-name "$FUNCTION_NAME" \
+              --region "$AWS_REGION" \
+              --query FunctionUrl --output text)
+            test -n "$ACTUAL_LAMBDA_URL" || {
+              echo "::error::Lambda Function URL is empty."; exit 1;
+            }
+            echo "PUBLIC_LAMBDA_URL=$ACTUAL_LAMBDA_URL" >> "$GITHUB_ENV"
+            echo "Lambda Function URL: $ACTUAL_LAMBDA_URL"
           else
             echo "::error::Lambda Function URL is not configured for '$FUNCTION_NAME'."
             exit 1
@@ -151,13 +159,20 @@ jobs:
             --function-name "$FUNCTION_NAME" \
             --region "$AWS_REGION" \
             --query 'Environment.Variables.RAGGITA_BUILD_SHA' --output text)
+          DEPLOYED_TIMEOUT=$(aws lambda get-function-configuration \
+            --function-name "$FUNCTION_NAME" \
+            --region "$AWS_REGION" \
+            --query 'Timeout' --output text)
           test "$DEPLOYED_IMAGE" = "$IMAGE_URI" || {
             echo "::error::Lambda image mismatch. Expected $IMAGE_URI, got $DEPLOYED_IMAGE"; exit 1;
           }
           test "$DEPLOYED_SHA" = "$GITHUB_SHA" || {
             echo "::error::Lambda build mismatch. Expected $GITHUB_SHA, got $DEPLOYED_SHA"; exit 1;
           }
-          echo "Verified Lambda image and build: $GITHUB_SHA"
+          test "$DEPLOYED_TIMEOUT" -ge 180 || {
+            echo "::error::Lambda timeout is only ${DEPLOYED_TIMEOUT}s; expected at least 180s."; exit 1;
+          }
+          echo "Verified Lambda image, build, and timeout: $GITHUB_SHA / ${DEPLOYED_TIMEOUT}s"
 
       - name: Smoke test public Lambda URL
         run: |
