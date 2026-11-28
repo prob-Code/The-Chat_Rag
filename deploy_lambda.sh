@@ -54,6 +54,11 @@ aws ecr describe-repositories --repository-names "$ECR_REPO" --region "$REGION" 
 aws ecr get-login-password --region "$REGION" \
   | docker login --username AWS --password-stdin "${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
 
+# The Dockerfile pulls the Lambda Web Adapter from public.ecr.aws. Authenticate
+# there too; anonymous pulls can fail with a shared-registry 429 data limit.
+aws ecr-public get-login-password --region us-east-1 \
+  | docker login --username AWS --password-stdin public.ecr.aws
+
 # ── 3. Build + push ──────────────────────────────────────────
 # --platform zaroori hai: Windows/Mac pe build karke Lambda pe bhejna hai,
 # aur Lambda ko linux/amd64 chahiye. Yeh bhoolne pe "exec format error" aata hai.

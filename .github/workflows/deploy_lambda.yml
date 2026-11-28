@@ -68,6 +68,14 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Log in to Amazon ECR Public
+        run: |
+          # The Dockerfile pulls the Lambda Web Adapter from public.ecr.aws.
+          # Authenticate there too; anonymous pulls can fail with 429 when the
+          # shared public-registry data limit is exceeded.
+          aws ecr-public get-login-password --region us-east-1 \
+            | docker login --username AWS --password-stdin public.ecr.aws
+
       - name: Build and push image
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
