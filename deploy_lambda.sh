@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # RagGita -> AWS Lambda (container image + Web Adapter + Function URL)
+# Groq-only mode samarthan ke saath.
 #
 # Windows pe Git Bash ya WSL me chalao.
 #
 # CHALANE SE PEHLE:
 #   1. aws configure         (credentials set ho)
 #   2. Docker Desktop chalu ho
-#   3. OPENAI_API_KEY apne shell me export karo -- ISS FILE ME MAT LIKHNA,
-#      yeh git me jaati hai.
+#   3. GROQ_API_KEY apne shell me export karo (yeh git me nahi jayega)
+#   4. OPENAI_API_KEY export karna zaroori nahi (bas agar chahte hain toh daal sakte hain)
 #
-#      export OPENAI_API_KEY=sk-...
+#      export GROQ_API_KEY=gsk-...
 #
 # Usage:  ./deploy_lambda.sh
 
@@ -22,10 +23,16 @@ ECR_REPO="raggita"
 ROLE_NAME="raggita-lambda-role"
 
 MEMORY_MB=1024      # CPU memory ke saath badhta hai; 1024 cold start ke liye theek hai
-TIMEOUT_SEC=180     # Local embedding model ka cold start 60s se zyada ho sakta hai
-RESERVED_CONCURRENCY=20   # OpenAI rate limit ke against asli bachaav
+TIMEOUT_SEC=180     # Embedding model ka cold start
+RESERVED_CONCURRENCY=20   # Groq rate limit ke against bachaav
 
-: "${OPENAI_API_KEY:?OPENAI_API_KEY set nahi hai. 'export OPENAI_API_KEY=sk-...' chalao}"
+# OPENAI_API_KEY zaroori nahi — sirf agar chahenge tabhi daalna
+: "${OPENAI_API_KEY:-}"
+
+# Groq key zaboor — agar missing hai toh warning dega lekin rukega nahi
+if [ -z "$GROQ_API_KEY" ]; then
+  echo "::warning::GROQ_API_KEY not set — chat functionality may not work correctly"
+fi
 
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 ECR_URI="${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com/${ECR_REPO}"
@@ -72,8 +79,9 @@ docker build --platform linux/amd64 \
 docker push "${ECR_URI}:latest"
 
 # ── 4. Lambda function ───────────────────────────────────────
+# Groq-only configuration: ENABLE_TTS=false mandatory — warna crash hogi (exit status 3)
 ENV_VARS="Variables={\
-OPENAI_API_KEY=${OPENAI_API_KEY},\
+OPENAI_API_KEY=${OPENAI_API_KEY:-},\
 OPENAI_API_BASE=https://api.openai.com/v1,\
 LLM_MODEL=gpt-4o-mini,\
 LLM_MAX_TOKENS=220,\
@@ -82,10 +90,9 @@ MAX_CONTEXT_CHARS=2500,\
 FAST_TOP_K=3,\
 USE_REMOTE_EMBEDDINGS=false,\
 USE_BYTEZ=false,\
-ENABLE_TTS=true,\
-TTS_MODEL=gpt-4o-mini-tts,\
-TTS_VOICE=sage,\
-GUARD_ENABLED=true,\
+ENABLE_TTS=false,            # **MAANDATORY** — Groq mode mein OpenAI TTS key chahiye, isliye disable karo
+LLM_PROVIDER=groq,\
+GROQ_API_KEY=${GROQ_API_KEY},\
 RATE_LIMIT_PER_MIN=8,\
 RATE_LIMIT_PER_HOUR=80,\
 DAILY_REQUEST_BUDGET=3000,\
@@ -116,7 +123,7 @@ fi
 aws lambda wait function-updated --function-name "$FUNCTION_NAME" --region "$REGION"
 
 # ── 5. Concurrency ceiling ───────────────────────────────────
-# Lambda 1000 parallel tak jaa sakta hai. OpenAI itna nahi jhelega —
+# Lambda 1000 parallel tak jaa sakti hai. Groq itna nahi jhelega —
 # yeh cap hi tumhe 429 ki barish se bachata hai.
 aws lambda put-function-concurrency \
   --function-name "$FUNCTION_NAME" \

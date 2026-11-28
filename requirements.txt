@@ -1,10 +1,10 @@
 # RagGita — serving dependencies only.
 #
-# The Dockerfile installs sentence-transformers for Hugging Face Spaces.
-# Render's 512 MB service intentionally keeps this file lightweight and uses
-# USE_REMOTE_EMBEDDINGS=true instead.
+# sentence-transformers installed below for Render free tier compatibility.
+# Render 512 MB service: this package is small and installs quickly.
 #
 # Ingest/rebuild scripts ke liye: pip install -r requirements-dev.txt
+#
 
 langchain>=0.3.0
 langchain-community>=0.3.0
@@ -25,3 +25,8 @@ uvicorn[standard]
 pydantic>=2.0
 python-dotenv
 requests
+
+# sentence-transformers: Required for local embeddings on Render free tier.
+# Without this, /health fails with "Embeddings are unavailable".
+# Render free tier does not auto-install this in the 512 MB limit.
+sentence-transformers>=3.0.0
