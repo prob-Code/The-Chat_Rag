@@ -19,7 +19,8 @@ Sab kuch `Dockerfile` aur `deploy_lambda.sh` me daal diya hai.
 
 ## GitHub Actions deployment
 
-The `Deploy to AWS Lambda` workflow builds a pinned `linux/amd64` image, pushes
+The `Deploy to AWS Lambda` workflow builds a pinned `linux/amd64` image, disables
+BuildKit provenance/SBOM attestations for Lambda-compatible media types, pushes
 both a commit tag and `latest` to ECR, then updates the existing `raggita`
 function. Add these repository secrets before running it:
 

@@ -77,11 +77,15 @@ jobs:
         run: |
           IMAGE="$REGISTRY/$ECR_REPO:$GITHUB_SHA"
           LATEST="$REGISTRY/$ECR_REPO:latest"
-          docker build --platform linux/amd64 \
+          # Lambda accepts a single Docker v2/OCI image manifest. Disable
+          # BuildKit provenance/SBOM attestations, which otherwise create an
+          # OCI image index and cause Lambda to reject the ECR digest.
+          docker buildx build --platform linux/amd64 \
+            --provenance=false \
+            --sbom=false \
             --build-arg RAGGITA_BUILD_SHA="$GITHUB_SHA" \
-            -t "$IMAGE" -t "$LATEST" .
-          docker push "$IMAGE"
-          docker push "$LATEST"
+            -t "$IMAGE" -t "$LATEST" \
+            --push .
           echo "IMAGE_URI=$IMAGE" >> "$GITHUB_ENV"
           echo "Pushed: $IMAGE"
 

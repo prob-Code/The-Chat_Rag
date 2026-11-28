@@ -59,9 +59,14 @@ aws ecr get-login-password --region "$REGION" \
 # --platform zaroori hai: Windows/Mac pe build karke Lambda pe bhejna hai,
 # aur Lambda ko linux/amd64 chahiye. Yeh bhoolne pe "exec format error" aata hai.
 echo "==> Building image (linux/amd64)"
-docker build --platform linux/amd64 -t "${ECR_REPO}:latest" .
-docker tag "${ECR_REPO}:latest" "${ECR_URI}:latest"
-docker push "${ECR_URI}:latest"
+# Lambda accepts a single Docker v2/OCI image manifest. Disable BuildKit's
+# provenance/SBOM attestations; otherwise Docker may push an OCI image index
+# that Lambda rejects with an unsupported media-type error.
+docker buildx build --platform linux/amd64 \
+  --provenance=false \
+  --sbom=false \
+  -t "${ECR_URI}:latest" \
+  --push .
 
 # ── 4. Lambda function ───────────────────────────────────────
 ENV_VARS="Variables={\
