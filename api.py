@@ -245,7 +245,11 @@ def _load_embeddings(use_remote: bool, hf_token: str):
 
     try:
         logger.info("Using local HuggingFace embeddings (%s)", model_name)
-        return HuggingFaceEmbeddings(model_name=model_name)
+        embedding_kwargs = {"model_name": model_name}
+        cache_folder = os.getenv("SENTENCE_TRANSFORMERS_HOME", "").strip()
+        if cache_folder:
+            embedding_kwargs["cache_folder"] = cache_folder
+        return HuggingFaceEmbeddings(**embedding_kwargs)
     except ImportError as exc:
         # If local mode was explicitly selected, do not silently switch to a
         # paid Hugging Face Inference request. Fail startup with an actionable

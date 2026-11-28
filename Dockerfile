@@ -40,6 +40,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 # extraction requests. Keep this out of requirements.txt so Render's 512 MB
 # service can continue using its remote-embedding configuration.
 RUN pip install --no-cache-dir "sentence-transformers>=3.0.0"
+# Download the public embedding model at image-build time. This prevents a
+# Lambda cold start from waiting on Hugging Face and timing out before /health
+# becomes ready. The same cache is used by HuggingFace Spaces.
+ENV HF_HOME=/opt/huggingface
+ENV SENTENCE_TRANSFORMERS_HOME=/opt/sentence-transformers
+RUN mkdir -p /opt/huggingface /opt/sentence-transformers \
+    && python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2', cache_folder='/opt/sentence-transformers')"
 
 # Application code
 COPY api.py .
